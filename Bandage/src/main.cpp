@@ -1,16 +1,42 @@
 #include <Arduino.h>
+#include <Adafruit_NeoPixel.h>
 #include <Wire.h>
 
+const uint8_t LED_PIN = 6;
+const uint8_t LED_COUNT = 16;
+const unsigned long LED_INTERVAL_MS = 1000;
 const uint8_t PCF8575_ADDRESS = 0x20;
 const uint8_t INTERRUPT_PIN = 2;
 const uint16_t BUTTON_MASK = 0x0001;
 const unsigned long DEBOUNCE_MS = 30;
 
+Adafruit_NeoPixel leds(LED_COUNT, LED_PIN, NEO_RGB + NEO_KHZ800);
 volatile bool interruptPending = false;
 bool buttonPressed = false;
 bool candidateButtonPressed = false;
 unsigned long candidateChangedAt = 0;
 unsigned long buttonPressCount = 0;
+unsigned long lastLedUpdate = 0;
+uint8_t ledPosition = 0;
+uint8_t ledColor = 0;
+
+void showCurrentLed()
+{
+    leds.clear();
+    if (ledColor == 0)
+    {
+        leds.setPixelColor(ledPosition, leds.Color(255, 0, 0));
+    }
+    else if (ledColor == 1)
+    {
+        leds.setPixelColor(ledPosition, leds.Color(0, 255, 0));
+    }
+    else
+    {
+        leds.setPixelColor(ledPosition, leds.Color(0, 0, 255));
+    }
+    leds.show();
+}
 
 void onPcf8575Interrupt()
 {
@@ -35,6 +61,11 @@ bool readPcf8575(uint16_t &portState)
 void setup()
 {
     Serial.begin(9600);
+    leds.begin();
+    leds.setBrightness(50);
+    showCurrentLed();
+    lastLedUpdate = millis();
+
     delay(2000);
     Serial.println("Starting PCF8575 button monitor");
     Wire.begin();
@@ -45,18 +76,14 @@ void setup()
     if (Wire.endTransmission() != 0)
     {
         Serial.println("PCF8575 not found at address 0x20");
-        while (true)
-        {
-        }
+        return;
     }
 
     uint16_t portState;
     if (!readPcf8575(portState))
     {
         Serial.println("Failed to read the PCF8575");
-        while (true)
-        {
-        }
+        return;
     }
     buttonPressed = (portState & BUTTON_MASK) == 0;
     candidateButtonPressed = buttonPressed;
@@ -90,6 +117,17 @@ void updateButtonPressCount()
 
 void loop()
 {
+    if (millis() - lastLedUpdate >= LED_INTERVAL_MS)
+    {
+        lastLedUpdate += LED_INTERVAL_MS;
+        ledPosition = (ledPosition + 1) % LED_COUNT;
+        if (ledPosition == 0)
+        {
+            ledColor = (ledColor + 1) % 3;
+        }
+        showCurrentLed();
+    }
+
     updateButtonPressCount();
 
     noInterrupts();
