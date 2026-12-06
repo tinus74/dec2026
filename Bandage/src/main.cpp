@@ -7,6 +7,9 @@ const uint8_t LED_COUNT = 16;
 const uint8_t PCF8575_ADDRESS = 0x20;
 const uint8_t INTERRUPT_PIN = 2;
 const unsigned long DEBOUNCE_MS = 30;
+const uint8_t STARTUP_CHASE_LAPS = 3;
+const unsigned long STARTUP_CHASE_DURATION_MS = 3000;
+const unsigned long WIN_ANIMATION_DURATION_MS = 10000;
 const uint8_t BUTTON_TO_LED[LED_COUNT] = {
     3, 2, 1, 0, 7, 6, 5, 4,
     11, 10, 9, 8, 15, 14, 13, 12};
@@ -109,6 +112,28 @@ void renderLeds(uint16_t overrideButtons = 0,
         leds.setPixelColor(BUTTON_TO_LED[i], color);
     }
     leds.show();
+}
+
+void playWinAnimation()
+{
+    const unsigned long startTime = millis();
+    while (millis() - startTime < WIN_ANIMATION_DURATION_MS)
+    {
+        const unsigned long elapsed = millis() - startTime;
+        const uint16_t hueOffset =
+            static_cast<uint16_t>((elapsed * 65536UL) / 5000UL);
+
+        for (uint8_t i = 0; i < LED_COUNT; ++i)
+        {
+            const uint16_t hue = static_cast<uint16_t>(
+                hueOffset + (static_cast<uint32_t>(i) * 65536UL / LED_COUNT));
+            leds.setPixelColor(i, leds.gamma32(leds.ColorHSV(hue)));
+        }
+        leds.show();
+        delay(20);
+    }
+
+    renderLeds();
 }
 
 void syncButtonStates()
@@ -215,6 +240,7 @@ void handleButtonPress(uint8_t buttonIndex)
     {
         gameComplete = true;
         Serial.println("Game complete; all sets found");
+        playWinAnimation();
     }
 }
 
@@ -252,6 +278,22 @@ void updateButtons()
     }
 }
 
+void runStartupChase()
+{
+    const unsigned long stepDelay =
+        STARTUP_CHASE_DURATION_MS / (LED_COUNT * STARTUP_CHASE_LAPS);
+    for (uint8_t step = 0; step < LED_COUNT * STARTUP_CHASE_LAPS; ++step)
+    {
+        leds.clear();
+        leds.setPixelColor(step % LED_COUNT, leds.Color(255, 255, 255));
+        leds.show();
+        delay(stepDelay);
+    }
+
+    leds.clear();
+    leds.show();
+}
+
 void setup()
 {
     Serial.begin(9600);
@@ -260,7 +302,7 @@ void setup()
     leds.clear();
     leds.show();
 
-    delay(2000);
+    runStartupChase();
     Serial.println("Starting button grouping game");
     Wire.begin();
 
