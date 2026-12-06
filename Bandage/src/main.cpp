@@ -4,6 +4,7 @@
 
 const uint8_t LED_PIN = 6;
 const uint8_t LED_COUNT = 16;
+const unsigned long LED_INTERVAL_MS = 1000;
 const uint8_t PCF8575_ADDRESS = 0x20;
 const uint8_t INTERRUPT_PIN = 2;
 const unsigned long DEBOUNCE_MS = 30;
@@ -16,16 +17,31 @@ const uint8_t BUTTON_TO_LED[LED_COUNT] = {
 
 Adafruit_NeoPixel leds(LED_COUNT, LED_PIN, NEO_RGB + NEO_KHZ800);
 volatile bool interruptPending = false;
-bool buttonPressed[LED_COUNT] = {};
-bool candidateButtonPressed[LED_COUNT] = {};
-unsigned long candidateChangedAt[LED_COUNT] = {};
-// A={0,3,12,17}, B={1,6,10,15}, C={2,5,13,16}, D={4,7,11,14}.
-const uint16_t SET_BUTTON_MASKS[4] = {
-    0x8409, 0x2142, 0x4824, 0x1290};
-uint16_t selectedButtons = 0;
-uint16_t lockedButtons = 0;
-uint8_t foundSetCount = 0;
-bool gameComplete = false;
+bool buttonPressed = false;
+bool candidateButtonPressed = false;
+unsigned long candidateChangedAt = 0;
+unsigned long buttonPressCount = 0;
+unsigned long lastLedUpdate = 0;
+uint8_t ledPosition = 0;
+uint8_t ledColor = 0;
+
+void showCurrentLed()
+{
+    leds.clear();
+    if (ledColor == 0)
+    {
+        leds.setPixelColor(ledPosition, leds.Color(255, 0, 0));
+    }
+    else if (ledColor == 1)
+    {
+        leds.setPixelColor(ledPosition, leds.Color(0, 255, 0));
+    }
+    else
+    {
+        leds.setPixelColor(ledPosition, leds.Color(0, 0, 255));
+    }
+    leds.show();
+}
 
 void onPcf8575Interrupt()
 {
@@ -299,11 +315,11 @@ void setup()
     Serial.begin(9600);
     leds.begin();
     leds.setBrightness(50);
-    leds.clear();
-    leds.show();
+    showCurrentLed();
+    lastLedUpdate = millis();
 
-    runStartupChase();
-    Serial.println("Starting button grouping game");
+    delay(2000);
+    Serial.println("Starting PCF8575 button monitor");
     Wire.begin();
 
     Wire.beginTransmission(PCF8575_ADDRESS);
@@ -312,18 +328,14 @@ void setup()
     if (Wire.endTransmission() != 0)
     {
         Serial.println("PCF8575 not found at address 0x20");
-        while (true)
-        {
-        }
+        return;
     }
 
     uint16_t portState;
     if (!readPcf8575(portState))
     {
         Serial.println("Failed to read the PCF8575");
-        while (true)
-        {
-        }
+        return;
     }
 
     const unsigned long now = millis();
@@ -348,7 +360,18 @@ void setup()
 
 void loop()
 {
-    updateButtons();
+    if (millis() - lastLedUpdate >= LED_INTERVAL_MS)
+    {
+        lastLedUpdate += LED_INTERVAL_MS;
+        ledPosition = (ledPosition + 1) % LED_COUNT;
+        if (ledPosition == 0)
+        {
+            ledColor = (ledColor + 1) % 3;
+        }
+        showCurrentLed();
+    }
+
+    updateButtonPressCount();
 
     noInterrupts();
     const bool shouldRead = interruptPending;
